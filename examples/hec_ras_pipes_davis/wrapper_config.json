@@ -1,0 +1,48 @@
+{
+  "project_file": "DavisStormSystem.prj",
+  "plan_file": "DavisStormSystem.p02",
+  "geometry_file": "DavisStormSystem.g02",
+  "ras_executable": "C:/Program Files (x86)/HEC/HEC-RAS/7.0.2/Ras.exe",
+  "pipe_network_name": "Davis",
+  "flow_area_names": [
+    "area2"
+  ],
+  "standard_sizes": [
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.25,
+    2.5,
+    2.75,
+    3.0,
+    3.5,
+    4.0,
+    4.5,
+    5.0,
+    5.5,
+    6.0,
+    6.5,
+    7.0,
+    8.0
+  ],
+  "pipe_cost_coefficient": 100.0,
+  "pipe_cost_exponent": 1.2,
+  "inlet_cost_per_node": 5000.0,
+  "flood_depth_threshold": 0.5,
+  "low_flow_velocity_percentile": 5.0,
+  "flow_cutoff_fraction": 0.1,
+  "flow_cutoff_minimum": 0.1,
+  "maximum_run_minutes": 30.0,
+  "maximum_volume_error_percent": 1.0,
+  "penalty_values": {
+    "flooded_area": 1500.0,
+    "low_flow_velocity": 0.0,
+    "min_peak_velocity": 0.0,
+    "overflow_volume": 150.0,
+    "nodes_above_ground": 133.0,
+    "max_pipe_velocity": 50.0,
+    "cost": 50000000.0
+  }
+}
