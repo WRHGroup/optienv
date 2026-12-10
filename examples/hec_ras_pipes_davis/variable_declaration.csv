@@ -1,0 +1,4 @@
+Name,Upper_bound,Lower_bound
+trunk_size_steps,3.999,-2
+lateral_size_steps,3.999,-2
+inlet_capacity_factor,3.0,0.5

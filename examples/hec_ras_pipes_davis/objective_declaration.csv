@@ -1,0 +1,4 @@
+Name,Objective
+flooded_area,minimize
+cost,minimize
+low_flow_velocity,maximize
