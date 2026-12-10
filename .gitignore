@@ -213,3 +213,7 @@ toy_6obj_*
 toy_2obj_*
 wflow_tana_*
 dist
+*.p[0-9][0-9].hdf
+*.p[0-9][0-9].tmp.hdf
+*.p[0-9][0-9].snapshot.hdf
+*_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/

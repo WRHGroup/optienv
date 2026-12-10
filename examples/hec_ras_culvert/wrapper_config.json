@@ -1,0 +1,73 @@
+{
+  "project_file": "hec_ras_model.prj",
+  "plan_file": "hec_ras_model.p04",
+  "geometry_file": "hec_ras_model.g03",
+  "ras_executable": "C:/Program Files (x86)/HEC/HEC-RAS/6.6/Ras.exe",
+  "connection_name": "Culvert",
+  "flow_area_name": "Perimeter 1",
+  "warm_up_hours": 0.1,
+  "maximum_run_minutes": 600.0,
+  "maximum_volume_error_percent": 1.0,
+  "materials": [
+    {
+      "name": "reinforced_concrete",
+      "mannings_n": 0.013,
+      "chart": 1,
+      "maximum_diameter": 3.6,
+      "cost_coefficient": 600.0,
+      "cost_exponent": 1.5,
+      "note": "n 0.011-0.013; FHWA chart 1 (concrete pipe)"
+    },
+    {
+      "name": "corrugated_steel_68x13",
+      "mannings_n": 0.024,
+      "chart": 2,
+      "maximum_diameter": 4,
+      "cost_coefficient": 400.0,
+      "cost_exponent": 1.5,
+      "note": "68 x 13 mm (2-2/3 x 1/2 in) corrugations; n 0.022-0.027; FHWA chart 2 (corrugated metal pipe)"
+    },
+    {
+      "name": "corrugated_steel_75x25",
+      "mannings_n": 0.027,
+      "chart": 2,
+      "maximum_diameter": 3.6,
+      "cost_coefficient": 450.0,
+      "cost_exponent": 1.5,
+      "note": "75 x 25 mm (3 x 1 in) corrugations; n 0.025-0.028; FHWA chart 2"
+    },
+    {
+      "name": "spiral_rib_steel",
+      "mannings_n": 0.013,
+      "chart": 2,
+      "maximum_diameter": 3.0,
+      "cost_coefficient": 500.0,
+      "cost_exponent": 1.5,
+      "note": "smooth interior with outer ribs; n 0.012-0.013; FHWA chart 2 (metal pipe inlet)"
+    },
+    {
+      "name": "hdpe_smooth_interior",
+      "mannings_n": 0.012,
+      "chart": 1,
+      "maximum_diameter": 2.5,
+      "cost_coefficient": 450.0,
+      "cost_exponent": 1.5,
+      "note": "dual-wall HDPE; n 0.010-0.013; no FHWA chart for plastic, chart 1 assumed for the smooth bore"
+    },
+    {
+      "name": "pvc_profile_wall",
+      "mannings_n": 0.01,
+      "chart": 1,
+      "maximum_diameter": 3.5,
+      "cost_coefficient": 500.0,
+      "cost_exponent": 1.5,
+      "note": "n 0.009-0.011; no FHWA chart for plastic, chart 1 assumed for the smooth bore"
+    }
+  ],
+  "penalty_values": {
+    "max_headwater_elevation": 220.0,
+    "peak_flow_through_crossing": 15.0,
+    "max_outlet_velocity": 10.0,
+    "cost": 200000.0
+  }
+}

@@ -1,0 +1,70 @@
+ 
+                                              HEC-RAS - River Analysis System
+ 
+ 
+Project File:  C:\Users\Mohammed Basheer\OneDrive - University of Toronto\7_modeling_and_tools\1_repositories\optienv\examples\hec_ras_culvert\hecras_model\hec_ras_model.prj
+ 
+Project Name:  hec_ras_model
+ 
+ 
+Plan Name:     sim2_FM_culvert
+ 
+Short ID:      sim_c
+ 
+
+Starting Time:   31Dec2022 2400
+
+Ending Time:     01Jan2023 0300
+
+
+                ################################################
+                #                                              #
+                #                                              #
+                #       1D and 2D Unsteady Flow Module         #
+                #                                              #
+                #                                              #
+                #          HEC-RAS 6.6 September 2024          #
+                #                                              #
+                #             10DEC26 at 10:39:49              #
+                #                                              #
+                ################################################
+                
+ 
+ 
+ 
+
+         US Inflow      DS Outflow       Lat Hydro        SA Hydro     Groundwater      Diversions   Precip Excess
+         *********      **********       *********        ********     ***********      **********   *************
+                                                                                                                                  
+
+    Start 1D Reach  Final 1D Reach   Starting SA's      Final SA's
+    **************  **************   *************      **********
+                                                                  
+
+
+
+                 ***   Volume Accounting for 2D Flow Area in 1000 m^3   ***
+
+           2D Area    Starting Vol      Ending Vol      Cum Inflow     Cum Outflow           Error   Percent Error
+           *******    ************      **********      **********     ***********           *****   *************
+ 
+ 
+       Perimeter 1          0.4704           1.559           47.49           46.40        0.003259        0.006864
+
+
+
+                 ***  Total Volume Accounting (for the entire model) in 1000 m^3   ***
+
+Total Boundary Flux of Water In            47.49
+Total Boundary Flux of Water Out           46.40
+
+Starting Volume                           0.4704
+Ending Volume                              1.559
+
+
+                             Error   Percent Error
+                             *****   *************
+                          0.003259        0.006796
+
+
+

@@ -1,0 +1,5 @@
+Name,Objective
+max_headwater_elevation,minimize
+peak_flow_through_crossing,minimize
+max_outlet_velocity,minimize
+cost,minimize
