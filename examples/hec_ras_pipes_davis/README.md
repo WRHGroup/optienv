@@ -1,17 +1,20 @@
 # HEC-RAS storm drainage optimisation with Optienv (Davis example)
 
-Multi-objective optimisation of a storm drainage system modelled with a HEC-RAS 7 pipe network coupled to a 2D
-rain-on-grid surface, using HEC's Davis example project (`DavisStormSystem`, plan `p02`, "Full System ROM with Pump").
-The model is in US customary units (feet, cfs, acres).
+Zone-based multi-objective optimisation of a storm drainage system modelled with a HEC-RAS 7 pipe network coupled to a
+2D rain-on-grid surface, using HEC's Davis example project (`DavisStormSystem`, plan `p02`, "Full System ROM with
+Pump"). The model is in US customary units (feet, cfs, acres).
 
 ## Folder layout
 
 ```
 hec_ras_pipes_davis/                 <- run optienv from here (results/ is written here)
 ├── run_davis.json                   <- Optienv run configuration
-├── wrapper_config.json              <- HEC-RAS file names, sizes, costs, penalties
-├── variable_declaration.csv         <- decision variables and bounds
+├── wrapper_config.json              <- HEC-RAS file names, zones, sizes, costs, penalties
+├── variable_declaration.csv         <- decision variables and bounds (10)
+├── run_davis_trial.json             <- 4 candidates, 1 generation, for checking the set-up
 ├── objective_declaration.csv        <- objectives and their sense
+├── zone_conduits.csv                <- zone of every conduit (for maps and checking)
+├── zone_nodes.csv                   <- zone of every node
 ├── README.md
 └── hecras_model_davis/              <- model_dir: copied for every evaluation
     ├── wrapper_hecras_pipes.py      <- Optienv wrapper (search_and_apply_variables)
@@ -26,91 +29,91 @@ hec_ras_pipes_davis/                 <- run optienv from here (results/ is writt
 Keep `hecras_model_davis/` as the untouched original model: Optienv copies it for every evaluation, and the wrapper
 only ever edits the copy. Leave old results (`*.p02.hdf`), DSS output and backups out of it.
 
-## Decision variables
+## Zones
+
+The network is a tree draining to one outlet (`O13-SDS03`, the pump station). The wrapper divides it into zones from
+the model itself, the same way every time:
+
+- **Trunk zones**: conduits that share a `Major Group` label in the model, one zone per label in alphabetical order
+  (`trunk_1` = "Major Group", `trunk_2` = "Major Group 2").
+- **Branch zones**: a branch is a lateral conduit whose downstream node lies on the trunk or is the outlet, together
+  with every conduit upstream of it. The network has 17 branches. They are ranked by total conduit length, and the
+  `number_of_branch_zones` (6) longest become `branch_1` ... `branch_6`; the other 11 branches together form
+  `branch_other`.
+- **Nodes** belong to the zone of the conduit leaving them; the outlet belongs to the trunk zone that ends there.
+
+| Zone | Conduits | Length (ft) | Nodes |
+|---|---|---|---|
+| trunk_1 | 11 | 11,553 | 11 |
+| trunk_2 | 11 | 8,048 | 12 |
+| branch_1 | 29 | 13,936 | 29 |
+| branch_2 | 17 | 9,165 | 17 |
+| branch_3 | 10 | 6,069 | 10 |
+| branch_4 | 8 | 5,748 | 8 |
+| branch_5 | 4 | 5,336 | 4 |
+| branch_6 | 5 | 4,383 | 5 |
+| branch_other | 37 | 16,422 | 37 |
+
+`zone_conduits.csv` and `zone_nodes.csv` list the zone of every conduit and node, for example to colour the network
+by zone in RAS Mapper or GIS. To regenerate them (for instance after changing `number_of_branch_zones`), run
+`python hecras_model_davis\wrapper_hecras_pipes.py` from this folder.
+
+## Decision variables (10)
 
 | Variable | Bounds | Meaning |
 |---|---|---|
-| `trunk_size_steps` | -2 to 3.999 | Rounded down to an integer (-2 to 3). Every trunk conduit (the 22 with a Major Group in the model) moves this many sizes along `standard_sizes`, starting from the nearest standard size to its original diameter. |
-| `lateral_size_steps` | -2 to 3.999 | The same for the other conduits. |
-| `inlet_capacity_factor` | 0.5 to 3.0 | Multiplies the orifice area and weir length of the top inlet types used by the nodes. |
+| `size_steps_<zone>` (9) | -2 to 3.999 | Rounded down to an integer (-2 to 3). Every conduit in the zone moves this many sizes along `standard_sizes`, starting from the nearest standard size to its original diameter. |
+| `inlet_factor` | 0.5 to 3.0 | Multiplies the orifice area and weir length of every top inlet type in the network (manholes, which take water only when surcharged, are left unchanged). |
 
-Moving every pipe of a group by the same number of sizes keeps the original size order, so no pipe becomes larger than
-the one it drains into. Conduits modelled as "Instantaneous" are not changed. A variable left out of
-`variable_declaration.csv` keeps the original design (0 steps, factor 1).
+A variable left out of `variable_declaration.csv` keeps the original design for its zone (0 steps, factor 1), so the
+problem can be made smaller by deleting rows.
+
+Two rules turn the proposed sizes into a buildable design:
+
+1. **Size order**: going from upstream to downstream, a conduit smaller than the largest conduit draining into it is
+   raised to that size.
+2. **Cover and size order**: going from downstream to upstream, a conduit is limited to the largest standard size
+   whose crown stays `minimum_cover` (1 ft) below the ground at both ends, and to the size of the conduit it drains
+   into. A conduit whose original size already breaks the cover rule (5 do at 1 ft) may keep its original size.
+
+The number of conduits changed by each rule is written as `pipes_raised_by_repair` and `pipes_lowered_by_limits`.
+Optienv's history records the proposed variables, not the repaired sizes.
+
+### Why one inlet factor
+
+A factor per zone would need a separate top inlet type for each zone. HEC-RAS 7.0.2 stops without a message when
+inlet types are added to the geometry HDF outside the program, so the inlets are scaled with one factor for the whole
+network, by editing the existing inlet types in place.
 
 ## Objectives
 
-The wrapper writes these values to `objective_values.csv`; declare the ones to optimise in `objective_declaration.csv`.
+The wrapper writes these values to `objective_values.csv`; declare the ones to optimise in `objective_declaration.csv`
+(default: `flooded_area` and `cost` minimised, `low_flow_velocity` maximised).
 
 | Name | Meaning |
 |---|---|
-| `flooded_area` | Area (acres) of 2D cells whose maximum water surface rises more than `flood_depth_threshold` (0.5 ft) above the cell's lowest point. Default objective. |
-| `cost` | Sum over conduits of length x `pipe_cost_coefficient` x diameter^`pipe_cost_exponent`, plus `inlet_cost_per_node` x factor for every node with a top inlet. Default objective. The cost values are placeholders. |
-| `low_flow_velocity` | Default objective, maximised. The `low_flow_velocity_percentile` (5th) percentile of the velocities at both ends of every pipe at every output time, keeping only the times when that pipe end carries flow: at least `flow_cutoff_fraction` (10%) of its own peak flow and at least `flow_cutoff_minimum` (0.1 cfs). Dry and trickle states are left out. It stands for how slow the flowing pipes get, the condition under which sediment settles. |
-| `min_peak_velocity` | Lowest peak velocity of any pipe. Diagnostic only: some pipes, such as the one below a node without an inlet, carry almost no flow whatever the design. |
+| `flooded_area` | Area (acres) of 2D cells whose maximum water surface rises more than `flood_depth_threshold` (0.5 ft) above the cell's lowest point. |
+| `cost` | Sum over conduits of length x `pipe_cost_coefficient` x diameter^`pipe_cost_exponent`, plus `inlet_cost_per_node` x the inlet factor of every node with a top inlet. The cost values are placeholders. |
+| `low_flow_velocity` | The `low_flow_velocity_percentile` (5th) percentile of the velocities at both ends of every pipe at every output time, keeping only the times when that pipe end carries flow: at least `flow_cutoff_fraction` (10%) of its own peak flow and at least `flow_cutoff_minimum` (0.1 cfs). Maximised; high velocities can be screened afterwards with `max_pipe_velocity`. |
 | `overflow_volume` | Volume (acre-feet) pushed from the pipes back onto the surface. |
-| `nodes_above_ground` | Nodes whose water surface rises above the ground at any time. About 10 nodes are above ground from the very start of every run, before any rain, so treat this as a diagnostic. |
-| `max_pipe_velocity` | Largest peak pipe velocity (ft/s), diagnostic; useful for checking scour limits. |
-| `volume_error_percent` | HEC-RAS volume accounting error, diagnostic. |
+| `nodes_above_ground` | Nodes whose water surface rises above the ground at any time. About 10 nodes are above ground from the start of every run, so treat this as a diagnostic. |
+| `min_peak_velocity`, `max_pipe_velocity` | Lowest and highest peak pipe velocity (ft/s), diagnostics. |
+| `volume_error_percent`, `pipes_raised_by_repair`, `pipes_lowered_by_limits` | Diagnostics. |
 
-## What the wrapper does in each evaluation
-
-1. Reads the variables, writes the new pipe diameters and inlet sizes into the geometry HDF of the working copy
-   (keeping the tables' own data types), and deletes the compiled pipe network tables so HEC-RAS must rebuild them.
-2. Sets `Run HTab=-1` in the plan.
-3. Runs `Ras.exe -c <project> <plan>` and waits until the results file is complete. HEC-RAS 7.0.2 rebuilds the pipe
-   tables on this first run but stops before the simulation (it does not write the pipe network settings), so the
-   wrapper deletes those results and runs the plan a second time. The first run takes a few seconds.
-4. Checks that the run finished successfully, that the pipe diameters and inlet sizes stored with the results are the
-   ones written for this evaluation, that the pipe tables were computed during this evaluation, and that the volume
-   accounting error is within `maximum_volume_error_percent`.
-5. Writes the objectives and diagnostics. If anything fails, it writes `penalty_values` for every objective instead of
-   raising, so one failed design does not stop the search. HEC-RAS console output is saved in `hecras_run_log.txt`.
+In the earlier tests (all pipes changed together), `low_flow_velocity` was 0.12 ft/s for the original design, 0.09 one
+size larger and 0.05 about five sizes larger; the slowest flowing samples were almost all pipes running full behind
+the pump-limited outlet. It is measured in the design storm; velocities under a frequent, smaller storm would follow
+the usual self-cleansing criteria more closely.
 
 ## Before the first run
 
 1. Edit `wrapper_config.json`: the path to `Ras.exe` for HEC-RAS 7.0.2, the cost settings (placeholders), and the
-   penalty values (keep them a little worse than any real result).
-2. Shorten the simulation window in the plan. The rain falls in the first 7 hours and the flooding peaks at about
-   6 hours, so a 12-hour window (`10JAN2000 1200` to `10JAN2000 2400`) keeps the peak and takes about a third of the
-   36-hour run time. Check on one run that the flooded area is the same as with 36 hours.
-3. Set the number of cores in the plan to suit the number of parallel workers (`-j`).
-4. Work outside OneDrive or other synced folders: copy this folder to a local folder such as `C:\hecras_runs\` and run
-   from there.
-5. Optionally make a short trial run first (for example `"population_size": 4` and `"generations": 1`, `-j 1`).
-
-## Running Optienv
-
-From this folder, in the `optienv_hecras` environment:
-
-```
-optienv search -c run_davis.json --algo nsga3 --ref-parts 3 -j 1 --seed 7 --label-columns --checkpoint-every 1
-```
-
-The three default objectives work with NSGA-II; NSGA-III is designed for three or more objectives:
-`--algo nsga3 --ref-parts 3` gives 10 reference directions, which suits the population of 20. At about
-20-60 seconds per evaluation, 20 x 20 = 400 evaluations take roughly 2-7 hours with `-j 1`.
-
-Working copies (`hecras_model_davis_<id>`) are created next to `hecras_model_davis` and deleted after each evaluation.
-Do not use `--keep-work-on-error` for a full search (it keeps every copy). To stop a search, see "Stopping a search" in
-the culvert example's README.
-
-## Stopping a search
-
-On Windows, Ctrl+C often does not stop a search that runs several workers (`-j 2` or more): the main process may
-stop while the worker processes, and the HEC-RAS runs they started, carry on. Ctrl+Break (on laptops often
-Ctrl+Fn+B or Ctrl+Fn+Pause) is more forceful and sometimes works. Otherwise, stop everything from a second
-Command Prompt or Anaconda Prompt:
-
-1. End Optienv and every process it started (its Python workers and their HEC-RAS runs). `/T` ends the whole
-   process tree and `/F` forces it:
-
-   ```
-   taskkill /IM optienv.exe /T /F
-   ```
-3. Delete the leftover `hecras_model_<id>` folders next to `hecras_model`. Optienv deletes a working copy only when
-   its evaluation ends normally.
-
-A search stopped this way can be continued with `--resume-latest`, from the last checkpoint written by
-`--checkpoint-every`. With `-j 1`, Ctrl+C usually works, which makes `-j 1` the easier choice for short test runs.
-
+   penalty values (keep them a little worse than any real result; 0 for maximised objectives).
+2. Check the set-up with a short trial: `optienv search -c run_davis_trial.json -j 1 --seed 7 --label-columns
+   --keep-work-on-error > search_log.txt 2>&1`. Each evaluation should print "pipe network tables rebuilt" and
+   "simulation finished successfully". Delete the kept working copies afterwards.
+3. Shorten the simulation window in the plan. The rain falls in the first 7 hours and the flooding peaks at about
+   6 hours, so a 12-hour window (`10JAN2000 1200` to `10JAN2000 2400`) keeps the peak at about a third of the 36-hour
+   run time.
+4. Set the number of cores in the plan to suit the number of parallel workers (`-j`).
+5. Work outside OneDrive or other synced folders.

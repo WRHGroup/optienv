@@ -1,0 +1,6 @@
+[search] NSGA-III: population_size=40, reference_dirs=10; it is common to set them equal for a 1:1 niche match. Proceeding anyway.
+[search] Gen 0/30 – evaluating 40 candidates (workers=1, backend=process)...
+2026-12-10 18:04:01,898 | INFO | root | Loading data from file: "C:\Users\Mohammed Basheer\OneDrive - University of Toronto\7_modeling_and_tools\1_repositories\optienv\examples\hec_ras_pipes_davis\wrapper_config.json"
+2026-12-10 18:04:01,899 | INFO | wrapper_ad4bd444 | Setting up HecRasPipeNetworkWrapper based on the file: "C:\Users\Mohammed Basheer\OneDrive - University of Toronto\7_modeling_and_tools\1_repositories\optienv\examples\hec_ras_pipes_davis\wrapper_config.json"
+evaluating 10 variables|pipes raised by the size-order repair: 0 |pipes lowered by the cover or size-order limit: 11
+HEC-RAS pipe network tables rebuilt in 11.0 seconds; starting the simulation run

@@ -1,4 +1,11 @@
 Name,Upper_bound,Lower_bound
-trunk_size_steps,3.999,-2
-lateral_size_steps,3.999,-2
-inlet_capacity_factor,3.0,0.5
+size_steps_trunk_1,3.999,-2
+size_steps_trunk_2,3.999,-2
+size_steps_branch_1,3.999,-2
+size_steps_branch_2,3.999,-2
+size_steps_branch_3,3.999,-2
+size_steps_branch_4,3.999,-2
+size_steps_branch_5,3.999,-2
+size_steps_branch_6,3.999,-2
+size_steps_branch_other,3.999,-2
+inlet_factor,3.0,0.5

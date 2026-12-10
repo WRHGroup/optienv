@@ -6,7 +6,7 @@
     "objectives_csv": "objective_declaration.csv"
   },
   "algorithm": {
-    "population_size": 20,
-    "generations": 20
+    "population_size": 4,
+    "generations": 30
   }
 }

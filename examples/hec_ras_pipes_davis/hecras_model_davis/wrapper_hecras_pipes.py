@@ -18,9 +18,9 @@ warnings.simplefilter("ignore", RuntimeWarning)
 
 class HecRasPipeNetworkWrapper(object):
     """
-    This class includes methods for applying storm drainage decision variables (pipe size steps for trunk and lateral
-    conduits, and an inlet capacity factor) to a HEC-RAS 7 pipe network coupled with a 2D rain-on-grid model, running
-    the model, and extracting the objective values that Optienv expects in objective_values.csv.
+    This class includes methods for applying zone-based storm drainage decision variables (a pipe size step and an
+    inlet capacity factor for every zone of the network) to a HEC-RAS 7 pipe network coupled with a 2D rain-on-grid
+    model, running the model, and extracting the objective values that Optienv expects in objective_values.csv.
     """
 
     def __init__(self, json_file, model_folder, *args, **kwargs):
@@ -95,38 +95,50 @@ class HecRasPipeNetworkWrapper(object):
             raise ValueError('inlet_cost_per_node has not been found in the JSON file')
         self.inlet_cost_per_node = float(loaded_file.pop('inlet_cost_per_node'))
 
+        if loaded_file.get('number_of_branch_zones') is None:
+            print('number_of_branch_zones set to 6. If you wish to change this default value, add number_of_branch_zones to the inputs provided in the JSON file', flush=True)
+            self.number_of_branch_zones = 6
+        else:
+            self.number_of_branch_zones = int(loaded_file.pop('number_of_branch_zones'))
+
+        if loaded_file.get('minimum_cover') is None:
+            print('minimum_cover set to 1.0 (model units, ft here). If you wish to change this default value, add minimum_cover to the inputs provided in the JSON file', flush=True)
+            self.minimum_cover = 1.0
+        else:
+            self.minimum_cover = float(loaded_file.pop('minimum_cover'))
+
         if loaded_file.get('flood_depth_threshold') is None:
-            print('flood_depth_threshold set to 0.5 (model units). If you wish to change this default value, add flood_depth_threshold to the inputs provided in the JSON file')
+            print('flood_depth_threshold set to 0.5 (model units). If you wish to change this default value, add flood_depth_threshold to the inputs provided in the JSON file', flush=True)
             self.flood_depth_threshold = 0.5
         else:
             self.flood_depth_threshold = float(loaded_file.pop('flood_depth_threshold'))
 
         if loaded_file.get('low_flow_velocity_percentile') is None:
-            print('low_flow_velocity_percentile set to 5. If you wish to change this default value, add low_flow_velocity_percentile to the inputs provided in the JSON file')
+            print('low_flow_velocity_percentile set to 5. If you wish to change this default value, add low_flow_velocity_percentile to the inputs provided in the JSON file', flush=True)
             self.low_flow_velocity_percentile = 5.0
         else:
             self.low_flow_velocity_percentile = float(loaded_file.pop('low_flow_velocity_percentile'))
 
         if loaded_file.get('flow_cutoff_fraction') is None:
-            print('flow_cutoff_fraction set to 0.1. If you wish to change this default value, add flow_cutoff_fraction to the inputs provided in the JSON file')
+            print('flow_cutoff_fraction set to 0.1. If you wish to change this default value, add flow_cutoff_fraction to the inputs provided in the JSON file', flush=True)
             self.flow_cutoff_fraction = 0.1
         else:
             self.flow_cutoff_fraction = float(loaded_file.pop('flow_cutoff_fraction'))
 
         if loaded_file.get('flow_cutoff_minimum') is None:
-            print('flow_cutoff_minimum set to 0.1 (model units, cfs here). If you wish to change this default value, add flow_cutoff_minimum to the inputs provided in the JSON file')
+            print('flow_cutoff_minimum set to 0.1 (model units, cfs here). If you wish to change this default value, add flow_cutoff_minimum to the inputs provided in the JSON file', flush=True)
             self.flow_cutoff_minimum = 0.1
         else:
             self.flow_cutoff_minimum = float(loaded_file.pop('flow_cutoff_minimum'))
 
         if loaded_file.get('maximum_run_minutes') is None:
-            print('maximum_run_minutes set to 30 minutes. If you wish to change this default value, add maximum_run_minutes to the inputs provided in the JSON file')
+            print('maximum_run_minutes set to 30 minutes. If you wish to change this default value, add maximum_run_minutes to the inputs provided in the JSON file', flush=True)
             self.maximum_run_minutes = 30.0
         else:
             self.maximum_run_minutes = float(loaded_file.pop('maximum_run_minutes'))
 
         if loaded_file.get('maximum_volume_error_percent') is None:
-            print('maximum_volume_error_percent set to 1.0 %. If you wish to change this default value, add maximum_volume_error_percent to the inputs provided in the JSON file')
+            print('maximum_volume_error_percent set to 1.0 %. If you wish to change this default value, add maximum_volume_error_percent to the inputs provided in the JSON file', flush=True)
             self.maximum_volume_error_percent = 1.0
         else:
             self.maximum_volume_error_percent = float(loaded_file.pop('maximum_volume_error_percent'))
@@ -144,19 +156,15 @@ class HecRasPipeNetworkWrapper(object):
 
     def read_variable_values(self):
         """
-        Reads variable_values.csv written by Optienv in the model folder and returns the trunk size steps, the lateral
-        size steps, and the inlet capacity factor. A variable that is not declared keeps the model's original design
-        (0 steps, factor 1).
+        Reads variable_values.csv written by Optienv in the model folder and returns a dictionary of decision variable
+        names and values.
         """
         variable_values = {}
         with open(os.path.join(self.model_folder, "variable_values.csv"), "r", newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 variable_values[str(row["Name"])] = float(row["Value"])
-        trunk_steps = int(math.floor(variable_values.get("trunk_size_steps", 0.0)))
-        lateral_steps = int(math.floor(variable_values.get("lateral_size_steps", 0.0)))
-        inlet_factor = float(variable_values.get("inlet_capacity_factor", 1.0))
-        return trunk_steps, lateral_steps, inlet_factor
+        return variable_values
 
     def decode(self, value):
         """
@@ -166,58 +174,226 @@ class HecRasPipeNetworkWrapper(object):
             value = value.decode("latin-1")
         return str(value).strip()
 
-    def apply_pipe_sizes(self, trunk_steps, lateral_steps):
+    def define_zones(self, conduits, nodes):
         """
-        Moves every conduit along self.standard_sizes: trunk conduits (those with a Major Group) by trunk_steps and the
-        other conduits by lateral_steps, starting from the nearest standard size to the model's original diameter.
-        Conduits modelled as "Instantaneous" are left unchanged. The table is written back with its own compound type.
-        Returns the new diameters and the conduit lengths, in table order.
+        Takes the conduit and node tables and returns the zone names (in a fixed order), the zone of every conduit, and
+        the zone of every node. Trunk zones are the conduits sharing a Major Group label (one zone per label, in
+        alphabetical order: trunk_1, trunk_2, ...). A branch is a lateral conduit whose downstream node lies on the
+        trunk or is the outlet, together with every conduit upstream of it. Branches are ranked by total conduit length;
+        the self.number_of_branch_zones longest become branch_1, branch_2, ... and all other lateral conduits form
+        branch_other. A node belongs to the zone of the conduit leaving it; a node with no conduit leaving it (the
+        outlet) belongs to the zone of the trunk conduit entering it, or of the first conduit entering it.
+        """
+        upstream_nodes = [self.decode(value) for value in conduits["US Node"]]
+        downstream_nodes = [self.decode(value) for value in conduits["DS Node"]]
+        major_groups = [self.decode(value) for value in conduits["Major Group"]]
+        lengths = np.array(conduits["Conduit Length"], dtype=float)
+
+        trunk_labels = sorted(set([label for label in major_groups if label != ""]))
+        conduit_zones = ["" for cx in range(len(conduits))]
+        for cx in range(len(conduits)):
+            if major_groups[cx] != "":
+                conduit_zones[cx] = "trunk_" + str(trunk_labels.index(major_groups[cx]) + 1)
+
+        trunk_nodes = []
+        for cx in range(len(conduits)):
+            if conduit_zones[cx] != "":
+                trunk_nodes.append(upstream_nodes[cx])
+                trunk_nodes.append(downstream_nodes[cx])
+        conduits_entering = {}
+        for cx in range(len(conduits)):
+            conduits_entering.setdefault(downstream_nodes[cx], []).append(cx)
+        outlet_nodes = [node for node in set(downstream_nodes) if node not in upstream_nodes]
+
+        branches = []
+        for cx in range(len(conduits)):
+            if conduit_zones[cx] == "" and (downstream_nodes[cx] in trunk_nodes or downstream_nodes[cx] in outlet_nodes):
+                members = [cx]
+                stack = [upstream_nodes[cx]]
+                while len(stack) > 0:
+                    node = stack.pop()
+                    for ux in conduits_entering.get(node, []):
+                        if conduit_zones[ux] == "" and ux not in members:
+                            members.append(ux)
+                            stack.append(upstream_nodes[ux])
+                branches.append([float(lengths[members].sum()), self.decode(conduits["Name"][cx]), members])
+        branches.sort(key=lambda branch: (-branch[0], branch[1]))
+        for bx, branch in enumerate(branches):
+            name = "branch_" + str(bx + 1) if bx < self.number_of_branch_zones else "branch_other"
+            for mx in branch[2]:
+                conduit_zones[mx] = name
+        for cx in range(len(conduits)):
+            if conduit_zones[cx] == "":
+                conduit_zones[cx] = "branch_other"
+
+        zone_names = ["trunk_" + str(tx + 1) for tx in range(len(trunk_labels))]
+        zone_names = zone_names + ["branch_" + str(bx + 1) for bx in range(min(self.number_of_branch_zones, len(branches)))]
+        if "branch_other" in conduit_zones:
+            zone_names.append("branch_other")
+
+        node_zones = []
+        for nx in range(len(nodes)):
+            name = self.decode(nodes["Name"][nx])
+            zone = ""
+            for cx in range(len(conduits)):
+                if upstream_nodes[cx] == name:
+                    zone = conduit_zones[cx]
+            if zone == "":
+                entering = conduits_entering.get(name, [])
+                for ex in entering:
+                    if conduit_zones[ex].startswith("trunk") and zone == "":
+                        zone = conduit_zones[ex]
+                if zone == "" and len(entering) > 0:
+                    zone = conduit_zones[entering[0]]
+            node_zones.append(zone)
+        return zone_names, conduit_zones, node_zones
+
+    def cover_limited_sizes(self, conduits, nodes):
+        """
+        Returns, for every conduit, the largest standard size whose crown stays self.minimum_cover below the ground at
+        both of its end nodes. A conduit whose original size already exceeds this limit keeps its original size as the
+        limit, so the original design is never forced to change.
+        """
+        ground = {}
+        for nx in range(len(nodes)):
+            ground[self.decode(nodes["Name"][nx])] = float(nodes["Terrain Elevation"][nx])
+        limits = []
+        for cx in range(len(conduits)):
+            room_us = ground[self.decode(conduits["US Node"][cx])] - float(conduits["US Elevation"][cx])
+            room_ds = ground[self.decode(conduits["DS Node"][cx])] - float(conduits["DS Elevation"][cx])
+            room = min(room_us, room_ds) - self.minimum_cover
+            fitting = [size for size in self.standard_sizes if size <= room + 1e-6]
+            limit = fitting[-1] if len(fitting) > 0 else self.standard_sizes[0]
+            limits.append(max(limit, float(conduits["Rise"][cx])))
+        return limits
+
+    def apply_pipe_sizes(self, zone_names, conduit_zones, variable_values):
+        """
+        Sets the conduit diameters from the size steps of their zones (variable size_steps_<zone>, rounded down; 0 if
+        not declared) and writes them to the geometry HDF with the table's own compound type. Each conduit moves that
+        many sizes along self.standard_sizes from the nearest standard size to its original diameter. Conduits modelled
+        as "Instantaneous" are left unchanged. Two repairs follow: (1) from upstream to downstream, a conduit is raised
+        to the largest conduit entering its upstream node, so no conduit is smaller than one draining into it; (2) from
+        downstream to upstream, a conduit is limited to its cover limit and to the conduit it drains into, which keeps
+        the size order while respecting the cover. Returns the new diameters, the conduit lengths, and the number of
+        conduits changed by each repair.
         """
         conduit_path = "Geometry/Pipe Conduits/Attributes"
         with h5py.File(self.geometry_hdf_file, "r") as f:
-            attributes = f[conduit_path][()]
-        for cx in range(len(attributes)):
-            if self.decode(attributes["Modeling Approach"][cx]).lower() == "instantaneous":
+            conduits = f[conduit_path][()]
+            nodes = f["Geometry/Pipe Nodes/Attributes"][()]
+        limits = self.cover_limited_sizes(conduits, nodes)
+        upstream_nodes = [self.decode(value) for value in conduits["US Node"]]
+        downstream_nodes = [self.decode(value) for value in conduits["DS Node"]]
+        fixed = [self.decode(value).lower() == "instantaneous" for value in conduits["Modeling Approach"]]
+
+        sizes = []
+        for cx in range(len(conduits)):
+            old_rise = float(conduits["Rise"][cx])
+            if fixed[cx]:
+                sizes.append(old_rise)
                 continue
-            steps = trunk_steps if self.decode(attributes["Major Group"][cx]) != "" else lateral_steps
-            old_rise = float(attributes["Rise"][cx])
+            steps = int(math.floor(variable_values.get("size_steps_" + conduit_zones[cx], 0.0)))
             nearest = int(np.argmin([abs(size - old_rise) for size in self.standard_sizes]))
-            new_rise = self.standard_sizes[min(max(nearest + steps, 0), len(self.standard_sizes) - 1)]
-            attributes["Rise"][cx] = new_rise
-            attributes["Span"][cx] = new_rise
+            sizes.append(self.standard_sizes[min(max(nearest + steps, 0), len(self.standard_sizes) - 1)])
+
+        # order the conduits from upstream to downstream (the network is a tree: one conduit leaves each node)
+        leaving = {}
+        for cx in range(len(conduits)):
+            leaving[upstream_nodes[cx]] = cx
+        entering = {}
+        for cx in range(len(conduits)):
+            entering.setdefault(downstream_nodes[cx], []).append(cx)
+        order = []
+        remaining = list(range(len(conduits)))
+        while len(remaining) > 0:
+            progressed = False
+            for cx in list(remaining):
+                if all([ex in order for ex in entering.get(upstream_nodes[cx], [])]):
+                    order.append(cx)
+                    remaining.remove(cx)
+                    progressed = True
+            if not progressed:
+                raise ValueError('the pipe network is not a tree, so the size order cannot be repaired')
+
+        raised = 0
+        for cx in order:
+            incoming = [sizes[ex] for ex in entering.get(upstream_nodes[cx], []) if not fixed[ex]]
+            if not fixed[cx] and len(incoming) > 0 and max(incoming) > sizes[cx] + 1e-6:
+                sizes[cx] = max(incoming)
+                raised = raised + 1
+        lowered = 0
+        for cx in reversed(order):
+            if fixed[cx]:
+                continue
+            ceiling = limits[cx]
+            if downstream_nodes[cx] in leaving and not fixed[leaving[downstream_nodes[cx]]]:
+                ceiling = min(ceiling, sizes[leaving[downstream_nodes[cx]]])
+            if sizes[cx] > ceiling + 1e-6:
+                sizes[cx] = ceiling
+                lowered = lowered + 1
+
+        for cx in range(len(conduits)):
+            conduits["Rise"][cx] = sizes[cx]
+            conduits["Span"][cx] = sizes[cx]
         with h5py.File(self.geometry_hdf_file, "r+") as f:
             dataset = f[conduit_path]
-            # writing with the dataset's own type keeps the fixed-width text fields intact
-            dataset.id.write(h5py.h5s.ALL, h5py.h5s.ALL, attributes, mtype=dataset.id.get_type())
-        return np.array(attributes["Rise"], dtype=float), np.array(attributes["Conduit Length"], dtype=float)
+            dataset.id.write(h5py.h5s.ALL, h5py.h5s.ALL, conduits, mtype=dataset.id.get_type())
+        return np.array(sizes, dtype=float), np.array(conduits["Conduit Length"], dtype=float), raised, lowered
 
-    def apply_inlet_capacity(self, inlet_factor):
+    def apply_inlet_capacity(self, variable_values):
         """
-        Multiplies the orifice area and weir length of every top inlet type used by the pipe nodes by inlet_factor.
-        Returns the new orifice areas and weir lengths of the top inlet types, in table order, and the number of nodes
-        that have a top inlet.
+        Multiplies the orifice area and weir length of every top inlet type in the network by the variable inlet_factor
+        (1 if not declared), in place. Surcharge-only inlet types (manholes) are left unchanged. Returns the inlet table
+        and the node inlet types as written, and the inlet factor of every node with a top inlet. One factor per zone
+        would need a separate inlet type per zone; HEC-RAS 7.0.2 stops without a message when inlet types are added to
+        the table outside the program, so that option is not used.
         """
         inlet_path = "Geometry/Pipe Nodes/Top Inlets/Attributes"
         with h5py.File(self.geometry_hdf_file, "r") as f:
-            nodes = f["Geometry/Pipe Nodes/Attributes"][()]
             inlets = f[inlet_path][()]
-        used_inlets = []
-        for nx in range(len(nodes)):
-            name = self.decode(nodes["Top Inlet Type"][nx])
-            if name != "" and name not in used_inlets:
-                used_inlets.append(name)
-        number_of_inlet_nodes = 0
-        for nx in range(len(nodes)):
-            if self.decode(nodes["Top Inlet Type"][nx]) != "":
-                number_of_inlet_nodes = number_of_inlet_nodes + 1
+            nodes = f["Geometry/Pipe Nodes/Attributes"][()]
+        inlet_names = [self.decode(value) for value in inlets["Name"]]
+        factor = float(variable_values.get("inlet_factor", 1.0))
         for ix in range(len(inlets)):
-            if self.decode(inlets["Name"][ix]) in used_inlets:
-                inlets["Orifice Area"][ix] = float(inlets["Orifice Area"][ix]) * inlet_factor
-                inlets["Weir Length"][ix] = float(inlets["Weir Length"][ix]) * inlet_factor
+            if self.decode(inlets["Surcharge Only"][ix]).lower() != "true":
+                inlets["Orifice Area"][ix] = float(inlets["Orifice Area"][ix]) * factor
+                inlets["Weir Length"][ix] = float(inlets["Weir Length"][ix]) * factor
+        node_factors = []
+        for nx in range(len(nodes)):
+            original = self.decode(nodes["Top Inlet Type"][nx])
+            if original in inlet_names and self.decode(inlets["Surcharge Only"][inlet_names.index(original)]).lower() != "true":
+                node_factors.append(factor)
         with h5py.File(self.geometry_hdf_file, "r+") as f:
             dataset = f[inlet_path]
             dataset.id.write(h5py.h5s.ALL, h5py.h5s.ALL, inlets, mtype=dataset.id.get_type())
-        return np.array(inlets["Orifice Area"], dtype=float), np.array(inlets["Weir Length"], dtype=float), number_of_inlet_nodes
+        return inlets, [self.decode(value) for value in nodes["Top Inlet Type"]], node_factors
+
+    def check_template_geometry(self):
+        """
+        Raises a ValueError if the geometry HDF has lost the 2D mesh property tables or the terrain link of any 2D flow
+        area, or if the terrain file is missing. HEC-RAS updates the 2D mesh at the start of every command-line run and
+        needs the terrain for that, so every evaluation would fail. The error stops the search, because the template
+        model folder has to be fixed once in HEC-RAS.
+        """
+        problems = []
+        with h5py.File(self.geometry_hdf_file, "r") as f:
+            areas = f["Geometry/2D Flow Areas"]
+            for ax, area_name in enumerate(areas):
+                if not isinstance(areas[area_name], h5py.Group):
+                    continue
+                if "Cells Volume Elevation Info" not in areas[area_name]:
+                    problems.append('2D flow area "{}" has no mesh property tables'.format(area_name))
+                if "Terrain Filename" not in areas[area_name].attrs:
+                    problems.append('2D flow area "{}" is not linked to a terrain'.format(area_name))
+                else:
+                    terrain_file = self.decode(areas[area_name].attrs["Terrain Filename"]).replace("\\", "/")
+                    if not os.path.exists(os.path.normpath(os.path.join(self.model_folder, terrain_file))):
+                        problems.append('the terrain file "{}" of 2D flow area "{}" does not exist'.format(terrain_file, area_name))
+        if len(problems) > 0:
+            raise ValueError('the geometry HDF of the template model is not ready to run: ' + "; ".join(problems) +
+                             '. Open the project in HEC-RAS, run the plan once with the terrain in place, close HEC-RAS, '
+                             'remove the run results from the template folder, and start the search again')
 
     def remove_compiled_pipe_tables(self):
         """
@@ -333,26 +509,30 @@ class HecRasPipeNetworkWrapper(object):
             run_result = self.run_hecras_once(log_file)
             messages = run_result[1]
             if "finished successfully" in run_result[0].lower():
-                print("HEC-RAS simulation finished successfully in", round(run_result[2], 0), "seconds")
+                print("HEC-RAS simulation finished successfully in", round(run_result[2], 0), "seconds", flush=True)
                 return
             if rx == 0:
-                print("HEC-RAS pipe network tables rebuilt in", round(run_result[2], 0), "seconds; starting the simulation run")
+                print("HEC-RAS pipe network tables rebuilt in", round(run_result[2], 0), "seconds; starting the simulation run", flush=True)
         last_lines = [line.strip() for line in messages.splitlines() if line.strip() != ""][-8:]
         raise ValueError('HEC-RAS did not finish successfully in two runs. Last compute messages: ' + " | ".join(last_lines))
 
-    def check_results_use_new_network(self, f, expected_rise, expected_orifice_area, expected_weir_length, start_time):
+    def check_results_use_new_network(self, f, expected_rise, expected_inlets, expected_node_inlets, start_time):
         """
-        Takes the open plan HDF and raises a ValueError if the pipe diameters or inlet sizes stored with the results
-        differ from the ones written for this evaluation, or if the pipe network tables were not computed during this
-        evaluation (which would mean HEC-RAS reused tables built for other pipe sizes).
+        Takes the open plan HDF and raises a ValueError if the pipe diameters, the top inlet table, or the node inlet
+        types stored with the results differ from the ones written for this evaluation, or if the pipe network tables
+        were not computed during this evaluation (which would mean HEC-RAS reused tables built for other pipe sizes).
         """
         stored_rise = f["Geometry/Pipe Conduits/Attributes"]["Rise"][()]
         if not np.allclose(stored_rise, expected_rise, atol=1e-4):
             raise ValueError('the pipe diameters stored with the results differ from the ones written for this evaluation')
         stored_inlets = f["Geometry/Pipe Nodes/Top Inlets/Attributes"][()]
-        if not (np.allclose(stored_inlets["Orifice Area"], expected_orifice_area, rtol=1e-4)
-                and np.allclose(stored_inlets["Weir Length"], expected_weir_length, rtol=1e-4)):
-            raise ValueError('the inlet sizes stored with the results differ from the ones written for this evaluation')
+        if len(stored_inlets) != len(expected_inlets) or not (
+                np.allclose(stored_inlets["Orifice Area"], expected_inlets["Orifice Area"], rtol=1e-4)
+                and np.allclose(stored_inlets["Weir Length"], expected_inlets["Weir Length"], rtol=1e-4)):
+            raise ValueError('the inlet table stored with the results differs from the one written for this evaluation')
+        stored_node_inlets = [self.decode(value) for value in f["Geometry/Pipe Nodes/Attributes"]["Top Inlet Type"][()]]
+        if stored_node_inlets != expected_node_inlets:
+            raise ValueError('the node inlet types stored with the results differ from the ones written for this evaluation')
         computed = self.decode(f["Geometry/Pipe Networks/" + self.pipe_network_name].attrs["Property Tables Last Computed"])
         computed_time = datetime.datetime.strptime(computed, "%d%b%Y %H:%M:%S")
         if computed_time < start_time - datetime.timedelta(minutes=2):
@@ -364,7 +544,7 @@ class HecRasPipeNetworkWrapper(object):
         self.maximum_volume_error_percent. Returns the volume accounting error (%).
         """
         volume_error_percent = float(f["Results/Unsteady/Summary/Volume Accounting"].attrs["Error Percent"])
-        print("volume accounting error =", round(volume_error_percent, 4), "%")
+        print("volume accounting error =", round(volume_error_percent, 4), "%", flush=True)
         if abs(volume_error_percent) > self.maximum_volume_error_percent:
             raise ValueError('volume accounting error of {} % exceeds the maximum of {} %'.format(
                 round(volume_error_percent, 4), self.maximum_volume_error_percent))
@@ -396,7 +576,7 @@ class HecRasPipeNetworkWrapper(object):
         peak_velocity = peak_velocity[~np.isnan(peak_velocity)]
         return low_flow_velocity, float(peak_velocity.min()), float(peak_velocity.max())
 
-    def read_objectives_from_results(self, expected_rise, expected_orifice_area, expected_weir_length, start_time):
+    def read_objectives_from_results(self, expected_rise, expected_inlets, expected_node_inlets, start_time):
         """
         Reads the plan HDF results and returns a dictionary with the flooded area, the pipe velocity measures, and
         diagnostics (overflow volume from the pipes to the surface, nodes with water above ground, maximum pipe
@@ -409,7 +589,7 @@ class HecRasPipeNetworkWrapper(object):
         base = "Results/Unsteady/Output/Output Blocks/Base Output/"
         network = base + "Unsteady Time Series/Pipe Networks/" + self.pipe_network_name + "/"
         with h5py.File(self.plan_hdf_file, "r") as f:
-            self.check_results_use_new_network(f, expected_rise, expected_orifice_area, expected_weir_length, start_time)
+            self.check_results_use_new_network(f, expected_rise, expected_inlets, expected_node_inlets, start_time)
             volume_error_percent = self.check_run_quality(f)
             si_units = self.decode(f["Geometry"].attrs.get("SI Units", b"False")).lower() == "true"
             area_divisor = 10000.0 if si_units else 43560.0
@@ -441,13 +621,13 @@ class HecRasPipeNetworkWrapper(object):
             objectives["volume_error_percent"] = volume_error_percent
         return objectives
 
-    def compute_cost(self, rise, length, inlet_factor, number_of_inlet_nodes):
+    def compute_cost(self, rise, length, node_factors):
         """
         Returns the network cost: the sum over conduits of length x pipe_cost_coefficient x diameter^pipe_cost_exponent,
-        plus inlet_cost_per_node x inlet_factor for every node with a top inlet.
+        plus inlet_cost_per_node x the inlet factor of every node with a top inlet.
         """
         pipe_cost = float(np.sum(length * self.pipe_cost_coefficient * np.power(rise, self.pipe_cost_exponent)))
-        inlet_cost = self.inlet_cost_per_node * inlet_factor * number_of_inlet_nodes
+        inlet_cost = self.inlet_cost_per_node * float(np.sum(node_factors))
         return pipe_cost + inlet_cost
 
     def write_objective_values(self, objectives):
@@ -467,10 +647,13 @@ class HecRasPipeNetworkWrapper(object):
         are written as penalty values, because an exception here would stop the whole Optienv search.
         """
         start_time = datetime.datetime.now()
-        variables = self.read_variable_values()
-        print("evaluating trunk size steps =", variables[0], "|lateral size steps =", variables[1], "|inlet capacity factor =", round(variables[2], 3))
-        pipes = self.apply_pipe_sizes(variables[0], variables[1])
-        inlets = self.apply_inlet_capacity(variables[2])
+        self.check_template_geometry()
+        variable_values = self.read_variable_values()
+        with h5py.File(self.geometry_hdf_file, "r") as f:
+            zones = self.define_zones(f["Geometry/Pipe Conduits/Attributes"][()], f["Geometry/Pipe Nodes/Attributes"][()])
+        pipes = self.apply_pipe_sizes(zones[0], zones[1], variable_values)
+        inlets = self.apply_inlet_capacity(variable_values)
+        print("evaluating", len(variable_values), "variables|pipes raised by the size-order repair:", pipes[2], "|pipes lowered by the cover or size-order limit:", pipes[3], flush=True)
         self.remove_compiled_pipe_tables()
         self.set_plan_preprocessor_flags()
         # a failed design gets the penalty on every objective, cost included; with its real cost a cheap failed design
@@ -478,14 +661,38 @@ class HecRasPipeNetworkWrapper(object):
         try:
             self.run_hecras()
             objectives = self.read_objectives_from_results(pipes[0], inlets[0], inlets[1], start_time)
-            objectives["cost"] = self.compute_cost(pipes[0], pipes[1], variables[2], inlets[2])
+            objectives["cost"] = self.compute_cost(pipes[0], pipes[1], inlets[2])
         except Exception as error:
-            print("evaluation failed and penalty values were written:", error)
+            print("evaluation failed and penalty values were written:", error, flush=True)
             objectives = dict(self.penalty_values)
-        objectives["trunk_size_steps"] = variables[0]
-        objectives["lateral_size_steps"] = variables[1]
-        objectives["inlet_capacity_factor"] = variables[2]
+        objectives["pipes_raised_by_repair"] = pipes[2]
+        objectives["pipes_lowered_by_limits"] = pipes[3]
         self.write_objective_values(objectives)
+
+    def write_zone_tables(self, output_folder):
+        """
+        Writes zone_conduits.csv (conduit name, zone, length, original diameter, cover-limited diameter) and
+        zone_nodes.csv (node name, zone, top inlet type) to output_folder, for mapping the zones in RAS Mapper or GIS and
+        for writing variable_declaration.csv.
+        """
+        with h5py.File(self.geometry_hdf_file, "r") as f:
+            conduits = f["Geometry/Pipe Conduits/Attributes"][()]
+            nodes = f["Geometry/Pipe Nodes/Attributes"][()]
+        zones = self.define_zones(conduits, nodes)
+        limits = self.cover_limited_sizes(conduits, nodes)
+        with open(os.path.join(output_folder, "zone_conduits.csv"), "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["conduit", "zone", "length", "original_diameter", "cover_limited_diameter"])
+            for cx in range(len(conduits)):
+                writer.writerow([self.decode(conduits["Name"][cx]), zones[1][cx], float(conduits["Conduit Length"][cx]),
+                                 float(conduits["Rise"][cx]), limits[cx]])
+        with open(os.path.join(output_folder, "zone_nodes.csv"), "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["node", "zone", "top_inlet_type"])
+            for nx in range(len(nodes)):
+                writer.writerow([self.decode(nodes["Name"][nx]), zones[2][nx], self.decode(nodes["Top Inlet Type"][nx])])
+        print("zones:", zones[0], flush=True)
+        print("zone tables written to", output_folder, flush=True)
 
 
 def find_wrapper_config(model_folder):
@@ -510,3 +717,11 @@ def search_and_apply_variables(model_folder):
     HecRasModel = HecRasPipeNetworkWrapper(json_file=find_wrapper_config(model_folder), model_folder=model_folder)
     HecRasModel.setup()
     HecRasModel.run_evaluation()
+
+
+if __name__ == "__main__":
+    # python wrapper_hecras_pipes.py  ->  writes zone_conduits.csv and zone_nodes.csv next to wrapper_config.json
+    model_folder = os.path.dirname(os.path.abspath(__file__))
+    HecRasModel = HecRasPipeNetworkWrapper(json_file=find_wrapper_config(model_folder), model_folder=model_folder)
+    HecRasModel.setup()
+    HecRasModel.write_zone_tables(os.path.dirname(model_folder))

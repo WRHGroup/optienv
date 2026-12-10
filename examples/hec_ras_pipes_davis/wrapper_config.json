@@ -27,6 +27,8 @@
     7.0,
     8.0
   ],
+  "number_of_branch_zones": 6,
+  "minimum_cover": 1.0,
   "pipe_cost_coefficient": 100.0,
   "pipe_cost_exponent": 1.2,
   "inlet_cost_per_node": 5000.0,
